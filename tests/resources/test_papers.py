@@ -140,7 +140,8 @@ async def test_the_advertised_resource_uri_resolves_to_the_file_that_exists(
     would pass whether or not `papers.py` calls it. So this goes through
     `list_resources` and decodes what a client would actually receive.
     """
-    from urllib.parse import unquote, urlparse
+    from urllib.parse import urlparse
+    from urllib.request import url2pathname
 
     stored = paper_manager_env / "hep-th%2F9901001.md"
     stored.write_text("legacy paper", encoding="utf-8")
@@ -157,7 +158,7 @@ async def test_the_advertised_resource_uri_resolves_to_the_file_that_exists(
     pm.client.results.return_value = [MagicMock(title="Legacy", summary="Abstract")]
 
     (resource,) = await pm.list_resources()
-    resolved = Path(unquote(urlparse(str(resource.uri)).path))
+    resolved = Path(url2pathname(urlparse(str(resource.uri)).path))
 
     assert resolved == stored
     assert resolved.exists()

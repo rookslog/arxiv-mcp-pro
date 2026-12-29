@@ -565,12 +565,12 @@ def test_cross_process_gate_verifies_before_break(paced, monkeypatch):
     # check→old (pass), verify→fresh (moved!→continue), check→fresh (age~0→sleep),
     # check→old (converged), verify→old (stable→break).
     seq = iter([old, fresh, fresh, old, old])
-    monkeypatch.setattr(arxiv_pacing.os, "fstat", lambda fd: _Stat(next(seq, old)))
-
     calls = []
-    monkeypatch.setattr(arxiv_pacing.time, "sleep", lambda s: calls.append(s))
-
-    arxiv_pacing._cross_process_gate(interval)
+    # `os.fstat` is shared with the test runner, so undo the patch right after.
+    with monkeypatch.context() as patched:
+        patched.setattr(arxiv_pacing.os, "fstat", lambda fd: _Stat(next(seq, old)))
+        patched.setattr(arxiv_pacing.time, "sleep", lambda s: calls.append(s))
+        arxiv_pacing._cross_process_gate(interval)
 
     # A naive break (no verification) would proceed with zero sleeps.
     assert len(calls) >= 1

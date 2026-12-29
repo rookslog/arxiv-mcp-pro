@@ -52,7 +52,15 @@ All notable changes to this project are documented here. The format is based on
   built by the old backend is incompatible with a fresh model2vec install; the new
   compatibility guard tells you to `reindex` rather than failing obscurely. Users
   who need the previous embeddings can install `[pro-st]` (see Added).
+
 ### Fixed
+
+- **The claim-ledger gate no longer grades unrelated tables as claims.** Its
+  Markdown parser collected every pipe-prefixed line in the file, so any table
+  appearing after the ledger was spliced onto it and its cells were checked
+  against the ledger's header. A two-column table surfaced as claims missing
+  their label and locator. The table now ends at the first line that is not a
+  row.
 
 - **CI and fresh installs were broken by `mcp` 2.0.** The dependency was
   specified as `mcp>=1.27.0` with no upper bound. `mcp` 2.0 removed the

@@ -775,9 +775,10 @@ def rebuild_index(clear_existing: bool = True) -> Dict[str, Any]:
     # empty corpus — no local papers at all — stays "success": nothing to do.)
     if indexed == 0 and failed:
         result["status"] = "error"
+        state = "is now empty" if clear_existing else "was left as it was"
         result["message"] = (
             f"No papers were indexed ({len(failed)} failed); the semantic index "
-            "is now empty/cleared. See the failed list."
+            f"{state}. See the failed list."
         )
     return result
 

@@ -103,6 +103,9 @@ pro = [
     # when both are present sentence-transformers wins (see
     # semantic_search._active_backend).
     "model2vec>=0.8.0",
+    # model2vec 0.8 loads its models through huggingface_hub without declaring
+    # it; later versions declare it themselves.
+    "huggingface-hub",
     "numpy>=1.26.0",
 ]
 pro-st = [

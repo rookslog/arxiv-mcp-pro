@@ -79,6 +79,10 @@ _model_name: Optional[str] = None
 # on their contended slow path, so uncontended callers are loop-agnostic).
 _reindex_lock: Optional[asyncio.Lock] = None
 
+# index_meta key naming the model that is rebuilding a just-cleared index. It is
+# checked only while the index is empty: once a row exists, its identity decides.
+_REBUILD_OWNER_KEY = "rebuilding_with"
+
 
 def _get_reindex_lock() -> asyncio.Lock:
     """Return the module-level reindex lock, creating it lazily."""
@@ -492,6 +496,21 @@ def _upsert_index_record(
                 )
                 conn.execute("ROLLBACK")
                 return False
+        elif meta.get(_REBUILD_OWNER_KEY) not in (None, current_identity):
+            # Another process has just cleared this index and is rebuilding it
+            # with a different model. An empty index normally accepts any model,
+            # but writing the first row here would claim the index for this model
+            # and make the rebuild refuse every one of its own papers.
+            logger.warning(
+                "Not indexing %s: the index is being rebuilt with %s, and the "
+                "active embedding model is %s. If no rebuild is running, run the "
+                "`reindex` tool (clear_existing=true).",
+                paper_id,
+                meta[_REBUILD_OWNER_KEY],
+                current_identity,
+            )
+            conn.execute("ROLLBACK")
+            return False
 
         conn.execute(
             """
@@ -719,6 +738,12 @@ def rebuild_index(clear_existing: bool = True) -> Dict[str, Any]:
         with closing(_connect()) as conn:
             conn.execute("DELETE FROM semantic_index")
             conn.execute("DELETE FROM index_meta")
+            # In the same transaction, say which model is rebuilding, so another
+            # server sharing this folder cannot seed the empty index first.
+            conn.execute(
+                "INSERT INTO index_meta (key, value) VALUES (?, ?)",
+                (_REBUILD_OWNER_KEY, _current_identity()),
+            )
             conn.commit()
     else:
         # Incremental (append/update) mode must not mix embedding models in one
@@ -756,12 +781,22 @@ def rebuild_index(clear_existing: bool = True) -> Dict[str, Any]:
     indexed = 0
     failed: List[str] = []
 
-    for paper_id in paper_ids:
-        success = index_paper_by_id(paper_id)
-        if success:
-            indexed += 1
-        else:
-            failed.append(paper_id)
+    try:
+        for paper_id in paper_ids:
+            success = index_paper_by_id(paper_id)
+            if success:
+                indexed += 1
+            else:
+                failed.append(paper_id)
+    finally:
+        if clear_existing:
+            # Only drop our own claim: a second rebuild may have replaced it.
+            with closing(_connect()) as conn:
+                conn.execute(
+                    "DELETE FROM index_meta WHERE key = ? AND value = ?",
+                    (_REBUILD_OWNER_KEY, _current_identity()),
+                )
+                conn.commit()
 
     result: Dict[str, Any] = {
         "status": "success",

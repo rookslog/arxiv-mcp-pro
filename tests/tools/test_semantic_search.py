@@ -1158,6 +1158,64 @@ async def test_reindex_clear_all_papers_fail_returns_error(
     assert set(payload["failed"]) == {"2301.00001", "2301.00002"}
 
 
+def _upsert_as(monkeypatch, identity, paper_id):
+    """Write one record the way a server running another model would."""
+    with monkeypatch.context() as other:
+        other.setattr(semantic_module, "_current_identity", lambda: identity)
+        return semantic_module._upsert_index_record(
+            paper_id=paper_id,
+            title="Other server",
+            abstract="transformer",
+            authors=[],
+            categories=[],
+        )
+
+
+def test_clear_rebuild_cannot_be_seeded_by_another_model(
+    semantic_test_env, monkeypatch, temp_storage_path
+):
+    """Two servers share a folder with different models: while one rebuilds a
+    just-cleared index, the other must not write the first row and claim it."""
+    Path(temp_storage_path, "2301.00001.md").write_text("paper", encoding="utf-8")
+    Path(temp_storage_path, "2301.00002.md").write_text("paper", encoding="utf-8")
+    seeded = []
+
+    def _index(paper_id):
+        # The other server's background download lands before our own write.
+        seeded.append(_upsert_as(monkeypatch, "model2vec:other", "2401.00009"))
+        return semantic_module._upsert_index_record(
+            paper_id=paper_id,
+            title="Title",
+            abstract="vision",
+            authors=[],
+            categories=[],
+        )
+
+    monkeypatch.setattr(semantic_module, "index_paper_by_id", _index)
+
+    result = semantic_module.rebuild_index(clear_existing=True)
+
+    assert seeded == [False, False]
+    assert result["status"] == "success"
+    assert result["indexed"] == 2
+    assert {v["paper_id"] for v in semantic_module._load_vectors()} == {
+        "2301.00001",
+        "2301.00002",
+    }
+    assert semantic_module._REBUILD_OWNER_KEY not in semantic_module._read_index_meta()
+
+
+def test_failed_rebuild_leaves_no_claim_on_the_empty_index(
+    semantic_test_env, monkeypatch, temp_storage_path
+):
+    """Once a rebuild ends, even with nothing indexed, any model may start over."""
+    Path(temp_storage_path, "2301.00001.md").write_text("paper", encoding="utf-8")
+    monkeypatch.setattr(semantic_module, "index_paper_by_id", lambda pid: False)
+
+    assert semantic_module.rebuild_index(clear_existing=True)["status"] == "error"
+    assert _upsert_as(monkeypatch, "model2vec:other", "2401.00009") is True
+
+
 def test_model2vec_empty_string_zero_vector_no_nan(monkeypatch):
     """model2vec returns a zero vector for empty text; _embed_text leaves it as-is
     (no divide-by-norm -> no NaN), and a zero query vector ranks with score 0."""

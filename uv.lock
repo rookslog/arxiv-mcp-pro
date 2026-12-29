@@ -225,6 +225,7 @@ pdf = [
     { name = "pymupdf4llm" },
 ]
 pro = [
+    { name = "huggingface-hub" },
     { name = "model2vec" },
     { name = "numpy" },
 ]
@@ -252,6 +253,7 @@ requires-dist = [
     { name = "black", marker = "extra == 'dev'", specifier = ">=23.3.0" },
     { name = "black", marker = "extra == 'test'", specifier = ">=25.1.0" },
     { name = "httpx", specifier = ">=0.24.0" },
+    { name = "huggingface-hub", marker = "extra == 'pro'" },
     { name = "mcp", specifier = ">=1.27.0" },
     { name = "model2vec", marker = "extra == 'pro'", specifier = ">=0.8.0" },
     { name = "networkx", marker = "extra == 'influence'", specifier = ">=3.0" },
